@@ -5,7 +5,8 @@ from PyQt6.QtWidgets import (
     QTextEdit, QFrame, QScrollArea, QListWidget, QListWidgetItem,
     QFileDialog, QMessageBox, QSizeGrip,
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QThread
+import time
+from PyQt6.QtCore import Qt, pyqtSignal, QThread, QTimer
 from PyQt6.QtGui import QFont, QPixmap
 
 from .config import (
@@ -15,6 +16,7 @@ from .config import (
 from .widgets import HotkeyInput
 from .api_client import ApiClient
 from .theme import hex_to_rgb_str, darken
+from .icons import get_icon, get_provider_icon, setup_combobox, get_chevron_svg_path, get_app_icon
 
 WDA_EXCLUDEFROMCAPTURE = 0x00000011
 
@@ -34,6 +36,20 @@ class ModelFetchWorker(QThread):
         self.done.emit(models, error)
 
 
+class ConnectionTestWorker(QThread):
+    done = pyqtSignal(bool, str, int)
+
+    def __init__(self, client: ApiClient):
+        super().__init__()
+        self._client = client
+
+    def run(self):
+        t0 = time.monotonic()
+        ok, msg = self._client.test_connection()
+        elapsed = int((time.monotonic() - t0) * 1000)
+        self.done.emit(ok, msg, elapsed)
+
+
 class SettingsPanel(QWidget):
     settings_changed = pyqtSignal()
     closed = pyqtSignal()
@@ -51,6 +67,7 @@ class SettingsPanel(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._drag_pos = None
+        self.setWindowIcon(get_app_icon())
 
         # 服务商工作副本（保存时才写回 config）
         self._providers: list[dict] = []
@@ -228,8 +245,9 @@ class SettingsPanel(QWidget):
         row_name.addWidget(self._p_name, 1)
         row_name.addWidget(QLabel("协议:"))
         self._p_kind = QComboBox()
+        setup_combobox(self._p_kind)
         for disp, _k in _KINDS:
-            self._p_kind.addItem(disp)
+            self._p_kind.addItem(get_provider_icon(_k), disp)
         self._p_kind.currentIndexChanged.connect(self._on_kind_changed)
         row_name.addWidget(self._p_kind)
         right.addLayout(row_name)
@@ -284,6 +302,10 @@ class SettingsPanel(QWidget):
         right.addWidget(self._model_list)
 
         m_btns = QHBoxLayout()
+        self._test_prov_btn = QPushButton("⚡ 测试连接")
+        self._test_prov_btn.setObjectName("test_prov_btn")
+        self._test_prov_btn.setToolTip("测试当前服务商的连通性与 API Key 有效性")
+        self._test_prov_btn.clicked.connect(self._test_current_provider)
         self._fetch_btn = QPushButton("获取列表")
         self._fetch_btn.setObjectName("mini_btn")
         self._fetch_btn.clicked.connect(self._fetch_models)
@@ -293,6 +315,7 @@ class SettingsPanel(QWidget):
         del_m = QPushButton("－ 删除")
         del_m.setObjectName("mini_btn")
         del_m.clicked.connect(self._delete_model)
+        m_btns.addWidget(self._test_prov_btn)
         m_btns.addWidget(self._fetch_btn)
         m_btns.addWidget(add_m)
         m_btns.addWidget(del_m)
@@ -303,7 +326,7 @@ class SettingsPanel(QWidget):
         editor = QHBoxLayout()
         editor.addWidget(QLabel("模型 ID:"))
         self._m_id = QLineEdit()
-        self._m_id.setPlaceholderText("gpt-4o")
+        self._m_id.setPlaceholderText("gpt-4.5-preview")
         editor.addWidget(self._m_id, 2)
         editor.addWidget(QLabel("显示名:"))
         self._m_name = QLineEdit()
@@ -338,7 +361,9 @@ class SettingsPanel(QWidget):
         mh_row = QHBoxLayout()
         mh_row.addWidget(QLabel("多模型追问续接:"))
         self._s_multi_history = QComboBox()
-        self._s_multi_history.addItems(["主模型续接", "全部写进历史"])
+        setup_combobox(self._s_multi_history)
+        self._s_multi_history.addItem(get_icon("history_primary"), "主模型续接")
+        self._s_multi_history.addItem(get_icon("history_all"), "全部写进历史")
         self._s_multi_history.setToolTip(
             "勾选多个模型并行回答后，继续追问时如何衔接上下文：\n"
             "· 主模型续接：只用第一个（主）模型的回答进入历史\n"
@@ -625,6 +650,42 @@ class SettingsPanel(QWidget):
         self._fetch_status.setStyleSheet("color: #81c784;")
         self._reload_model_list(select=self._cur_model_index if self._cur_model_index >= 0 else -1)
 
+    def _test_current_provider(self):
+        if not (0 <= self._cur_prov_index < len(self._providers)):
+            self._fetch_status.setText("请先选择服务商")
+            self._fetch_status.setStyleSheet("color: #ef4444;")
+            return
+        self._commit_provider_form()
+        p = self._providers[self._cur_prov_index]
+        if not p.get("api_key", "").strip():
+            self._fetch_status.setText("请先填写 API Key")
+            self._fetch_status.setStyleSheet("color: #ef4444;")
+            return
+        self._test_prov_btn.setEnabled(False)
+        self._fetch_status.setText("测试中…")
+        self._fetch_status.setStyleSheet("color: #60a5fa;")
+        models = self._cur_models()
+        test_model = models[self._cur_model_index].get("id") if (0 <= self._cur_model_index < len(models)) else (models[0].get("id") if models else "")
+        client = ApiClient(
+            kind=p.get("kind", "openai"),
+            api_key=p.get("api_key", ""),
+            model=test_model,
+            endpoint=p.get("endpoint", ""),
+            proxy=self._p_proxy.text().strip(),
+        )
+        self._conn_worker = ConnectionTestWorker(client)
+        self._conn_worker.done.connect(self._on_connection_tested)
+        self._conn_worker.start()
+
+    def _on_connection_tested(self, ok: bool, msg: str, elapsed: int):
+        self._test_prov_btn.setEnabled(True)
+        if ok:
+            self._fetch_status.setText(f"✓ 连接成功 ({elapsed}ms)")
+            self._fetch_status.setStyleSheet("color: #4ade80;")
+        else:
+            self._fetch_status.setText(f"✗ 连接失败: {msg[:40]}")
+            self._fetch_status.setStyleSheet("color: #f87171;")
+
     # ── 页 2：视觉识别（中继）────────────────────────────────────────────────
 
     def _create_vision_page(self) -> QWidget:
@@ -647,11 +708,13 @@ class SettingsPanel(QWidget):
 
         layout.addWidget(QLabel("视觉模型 — 服务商:"))
         self._v_provider = QComboBox()
+        setup_combobox(self._v_provider)
         self._v_provider.currentIndexChanged.connect(self._on_relay_provider_changed)
         layout.addWidget(self._v_provider)
 
         layout.addWidget(QLabel("视觉模型 — 模型:"))
         self._v_model = QComboBox()
+        setup_combobox(self._v_model)
         layout.addWidget(self._v_model)
 
         layout.addWidget(QLabel("识别提示词（告诉视觉模型如何转写图片）:"))
@@ -736,7 +799,9 @@ class SettingsPanel(QWidget):
 
         layout.addWidget(QLabel("托盘菜单样式:"))
         self._s_menu_style = QComboBox()
-        self._s_menu_style.addItems(["原生 Windows 菜单（更隐蔽）", "样式菜单（深色 / 带输入框）"])
+        setup_combobox(self._s_menu_style)
+        self._s_menu_style.addItem(get_icon("menu_native"), "原生 Windows 菜单（更隐蔽）")
+        self._s_menu_style.addItem(get_icon("menu_styled"), "样式菜单（深色 / 带输入框）")
         layout.addWidget(self._s_menu_style)
         hint = QLabel("原生菜单与系统服务一致、最不显眼，但无法内嵌输入框；\n提问用「截图 / 截全图 / 剪贴板提问」。样式菜单可直接打字提问。")
         hint.setObjectName("hint_label")
@@ -745,7 +810,12 @@ class SettingsPanel(QWidget):
 
         layout.addWidget(QLabel("对话窗位置:"))
         self._s_position = QComboBox()
-        self._s_position.addItems(["右下角", "左下角", "右上角", "左上角", "居中"])
+        setup_combobox(self._s_position)
+        self._s_position.addItem(get_icon("pos_br"), "右下角")
+        self._s_position.addItem(get_icon("pos_bl"), "左下角")
+        self._s_position.addItem(get_icon("pos_tr"), "右上角")
+        self._s_position.addItem(get_icon("pos_tl"), "左上角")
+        self._s_position.addItem(get_icon("pos_center"), "居中")
         layout.addWidget(self._s_position)
 
         row = QHBoxLayout()
@@ -774,7 +844,9 @@ class SettingsPanel(QWidget):
 
         layout.addWidget(QLabel("主题:"))
         self._s_theme = QComboBox()
-        self._s_theme.addItems(["深色", "浅色"])
+        setup_combobox(self._s_theme)
+        self._s_theme.addItem(get_icon("moon"), "深色")
+        self._s_theme.addItem(get_icon("sun"), "浅色")
         layout.addWidget(self._s_theme)
 
         layout.addWidget(QLabel("按钮主题色:"))
@@ -817,7 +889,12 @@ class SettingsPanel(QWidget):
 
         layout.addWidget(QLabel("背景填充方式:"))
         self._s_bg_mode = QComboBox()
-        self._s_bg_mode.addItems(["填充", "适应", "拉伸", "平铺", "居中"])
+        setup_combobox(self._s_bg_mode)
+        self._s_bg_mode.addItem(get_icon("bg_fill"), "填充")
+        self._s_bg_mode.addItem(get_icon("bg_fit"), "适应")
+        self._s_bg_mode.addItem(get_icon("bg_stretch"), "拉伸")
+        self._s_bg_mode.addItem(get_icon("bg_tile"), "平铺")
+        self._s_bg_mode.addItem(get_icon("bg_center"), "居中")
         layout.addWidget(self._s_bg_mode)
 
         layout.addStretch()
@@ -1330,9 +1407,28 @@ class SettingsPanel(QWidget):
                 #mini_btn {
                     padding: 5px 12px;
                     background: rgba(0,0,0,7); color: #555;
-                    border: 1px solid rgba(0,0,0,15); border-radius: 6px; font-size: 11px;
+                    border: 1px solid rgba(0,0,0,18); border-radius: 7px; font-size: 11px;
                 }
                 #mini_btn:hover { background: rgba(59,130,246,120); color: white; border-color: rgba(59,130,246,150); }
+                #test_prov_btn {
+                    padding: 5px 14px;
+                    background: rgba(59,130,246,25);
+                    color: #2563eb;
+                    border: 1.2px solid rgba(59,130,246,80);
+                    border-radius: 7px;
+                    font-size: 11px;
+                    font-weight: bold;
+                }
+                #test_prov_btn:hover {
+                    background: rgba(59,130,246,50);
+                    border-color: rgba(37,99,235,140);
+                    color: #1d4ed8;
+                }
+                #test_prov_btn:disabled {
+                    background: rgba(0,0,0,10);
+                    border-color: rgba(0,0,0,20);
+                    color: #aaa;
+                }
                 #save_btn {
                     padding: 8px 28px;
                     background: #3b82f6; color: white;
@@ -1346,26 +1442,44 @@ class SettingsPanel(QWidget):
                 }
                 #io_btn:hover { background: rgba(0,0,0,14); color: #333; }
                 QComboBox QAbstractItemView {
-                    background: white; color: #333;
-                    selection-background-color: rgba(59,130,246,160);
-                    border: 1px solid rgba(0,0,0,15);
+                    background-color: #ffffff;
+                    color: #2b2b2b;
+                    border: 1.5px solid rgba(0,0,0,25);
+                    border-radius: 8px;
+                    padding: 4px;
+                    outline: none;
+                }
+                QComboBox QAbstractItemView::item {
+                    min-height: 26px;
+                    padding: 4px 10px;
+                    border-radius: 6px;
+                    margin: 1px 2px;
+                }
+                QComboBox QAbstractItemView::item:hover {
+                    background-color: rgba(0,0,0,10);
+                }
+                QComboBox QAbstractItemView::item:selected {
+                    background-color: rgba(59,130,246,180);
+                    color: white;
                 }
                 QScrollBar:vertical { width: 7px; background: transparent; }
                 QScrollBar::handle:vertical { background: rgba(0,0,0,25); border-radius: 3px; min-height: 22px; }
                 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
                 QComboBox::drop-down {
                     subcontrol-origin: padding; subcontrol-position: center right;
-                    width: 24px; border: none; background: transparent;
+                    width: 26px; border: none; background: transparent;
+                    border-top-right-radius: 8px; border-bottom-right-radius: 8px;
                 }
                 QComboBox::down-arrow {
-                    width: 0; height: 0; margin-right: 9px;
-                    border-left: 4px solid transparent; border-right: 4px solid transparent;
-                    border-top: 5px solid rgba(0,0,0,115);
+                    image: url("CHEVRON_LIGHT_URL");
+                    width: 11px; height: 11px; margin-right: 9px;
                 }
                 QComboBox::down-arrow:on {
-                    border-top: none; border-bottom: 5px solid rgba(0,0,0,150);
+                    image: url("CHEVRON_ACCENT_URL");
                 }
-                QComboBox::down-arrow:disabled { border-top-color: rgba(0,0,0,45); }
+                QComboBox::down-arrow:disabled {
+                    image: url("CHEVRON_DISABLED_LIGHT_URL");
+                }
             """
         else:
             qss = """
@@ -1448,9 +1562,28 @@ class SettingsPanel(QWidget):
                 #mini_btn {
                     padding: 5px 12px;
                     background: rgba(255,255,255,14); color: #d8d8d8;
-                    border: 1px solid rgba(255,255,255,22); border-radius: 6px; font-size: 11px;
+                    border: 1px solid rgba(255,255,255,24); border-radius: 7px; font-size: 11px;
                 }
                 #mini_btn:hover { background: rgba(59,130,246,140); color: white; border-color: rgba(59,130,246,160); }
+                #test_prov_btn {
+                    padding: 5px 14px;
+                    background: rgba(59,130,246,35);
+                    color: #93c5fd;
+                    border: 1.2px solid rgba(59,130,246,95);
+                    border-radius: 7px;
+                    font-size: 11px;
+                    font-weight: bold;
+                }
+                #test_prov_btn:hover {
+                    background: rgba(59,130,246,75);
+                    border-color: rgba(96,165,250,160);
+                    color: #ffffff;
+                }
+                #test_prov_btn:disabled {
+                    background: rgba(255,255,255,10);
+                    border-color: rgba(255,255,255,18);
+                    color: #666;
+                }
                 #save_btn {
                     padding: 8px 28px;
                     background: #3b82f6; color: white;
@@ -1464,29 +1597,53 @@ class SettingsPanel(QWidget):
                 }
                 #io_btn:hover { background: rgba(255,255,255,24); color: #fff; }
                 QComboBox QAbstractItemView {
-                    background: #2d2d2f; color: #e0e0e0;
-                    selection-background-color: rgba(59,130,246,180);
-                    border: 1px solid #404044;
+                    background-color: #232326;
+                    color: #f3f4f6;
+                    border: 1.5px solid rgba(255,255,255,30);
+                    border-radius: 8px;
+                    padding: 4px;
+                    outline: none;
+                }
+                QComboBox QAbstractItemView::item {
+                    min-height: 26px;
+                    padding: 4px 10px;
+                    border-radius: 6px;
+                    margin: 1px 2px;
+                }
+                QComboBox QAbstractItemView::item:hover {
+                    background-color: rgba(255,255,255,18);
+                }
+                QComboBox QAbstractItemView::item:selected {
+                    background-color: rgba(59,130,246,180);
+                    color: white;
                 }
                 QScrollBar:vertical { width: 7px; background: transparent; }
                 QScrollBar::handle:vertical { background: rgba(255,255,255,40); border-radius: 3px; min-height: 22px; }
                 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
                 QComboBox::drop-down {
                     subcontrol-origin: padding; subcontrol-position: center right;
-                    width: 24px; border: none; background: transparent;
+                    width: 26px; border: none; background: transparent;
+                    border-top-right-radius: 8px; border-bottom-right-radius: 8px;
                 }
                 QComboBox::down-arrow {
-                    width: 0; height: 0; margin-right: 9px;
-                    border-left: 4px solid transparent; border-right: 4px solid transparent;
-                    border-top: 5px solid rgba(255,255,255,150);
+                    image: url("CHEVRON_DARK_URL");
+                    width: 11px; height: 11px; margin-right: 9px;
                 }
                 QComboBox::down-arrow:on {
-                    border-top: none; border-bottom: 5px solid rgba(255,255,255,185);
+                    image: url("CHEVRON_ACCENT_URL");
                 }
-                QComboBox::down-arrow:disabled { border-top-color: rgba(255,255,255,60); }
+                QComboBox::down-arrow:disabled {
+                    image: url("CHEVRON_DISABLED_DARK_URL");
+                }
             """
-        self.setStyleSheet(
+        qss = (
             qss.replace("#2f6fe0", accent_dark)
                .replace("#3b82f6", accent)
                .replace("59,130,246", accent_rgb)
+               .replace("CHEVRON_DARK_URL", get_chevron_svg_path("dark"))
+               .replace("CHEVRON_LIGHT_URL", get_chevron_svg_path("light"))
+               .replace("CHEVRON_ACCENT_URL", get_chevron_svg_path("accent"))
+               .replace("CHEVRON_DISABLED_DARK_URL", get_chevron_svg_path("disabled_dark"))
+               .replace("CHEVRON_DISABLED_LIGHT_URL", get_chevron_svg_path("disabled_light"))
         )
+        self.setStyleSheet(qss)

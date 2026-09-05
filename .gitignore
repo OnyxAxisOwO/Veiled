@@ -8,5 +8,7 @@ dist/
 
 cache.db
 adapter_config.dat
+veiled_config.dat
+src/_build_version.py
 
 *.log

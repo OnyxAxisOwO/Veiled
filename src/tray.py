@@ -1,5 +1,6 @@
 import ctypes
 import ctypes.wintypes
+from pathlib import Path
 from PyQt6.QtWidgets import (
     QSystemTrayIcon, QMenu, QWidgetAction, QLineEdit, QLabel,
     QWidget, QVBoxLayout, QScrollArea, QApplication,
@@ -9,19 +10,22 @@ from PyQt6.QtCore import pyqtSignal, QObject, Qt, QTimer
 
 from .theme import hex_to_rgb_str
 from .chat_window import MultiSelectMenu
+from .icons import get_icon, get_model_icon, get_provider_symbol, get_app_icon
 
 
 MENU_QSS = """
     QMenu {
-        background-color: #2b2b2b; color: #e0e0e0;
-        border: 1px solid rgba(255,255,255,25);
-        border-radius: 8px; padding: 6px;
-        font-family: 'Microsoft YaHei'; font-size: 12px;
+        background-color: #242426; color: #ececec;
+        border: 1px solid rgba(255,255,255,28);
+        border-radius: 10px; padding: 6px;
+        font-family: 'Microsoft YaHei', 'Segoe UI'; font-size: 12px;
     }
-    QMenu::item { padding: 6px 26px 6px 12px; border-radius: 5px; }
-    QMenu::item:selected { background-color: rgba(59,130,246,160); color: white; }
+    QMenu::item { padding: 6px 24px 6px 8px; border-radius: 6px; margin: 1px 2px; }
+    QMenu::item:selected { background-color: rgba(59,130,246,170); color: white; }
+    QMenu::icon { padding-left: 6px; padding-right: 6px; }
+    QMenu::indicator { left: 6px; width: 14px; height: 14px; }
     QMenu::item:disabled { color: #777; }
-    QMenu::separator { height: 1px; background: rgba(255,255,255,20); margin: 5px 8px; }
+    QMenu::separator { height: 1px; background: rgba(255,255,255,18); margin: 5px 8px; }
     QWidget#menu_row { background: transparent; }
     QScrollArea#menu_answer_scroll { background: transparent; border: none; }
     QScrollArea#menu_answer_scroll > QWidget > QWidget { background: transparent; }
@@ -40,6 +44,9 @@ MENU_QSS = """
 
 
 def create_default_icon() -> QIcon:
+    app_icon = get_app_icon()
+    if not app_icon.isNull():
+        return app_icon
     pixmap = QPixmap(32, 32)
     pixmap.fill(QColor(0, 0, 0, 0))
     painter = QPainter(pixmap)
@@ -104,7 +111,7 @@ class TrayManager(QObject):
             return
         self._tray = QSystemTrayIcon()
         self._tray.setIcon(create_default_icon())
-        self._tray.setToolTip("Display Adapter Helper")
+        self._tray.setToolTip("Veiled AI Assistant")
 
         self._menu = QMenu()
         self._menu.setStyleSheet(self._styled_qss())
@@ -366,11 +373,13 @@ class TrayManager(QObject):
 
     def _build_model_submenu(self, menu: QMenu):
         if not self._providers:
-            act = menu.addAction("（尚未配置服务商）")
+            act = menu.addAction(get_icon("custom"), "（尚未配置服务商）")
             act.setEnabled(False)
             return
         for p in self._providers:
-            menu.addSection(p.get("name") or p.get("id") or "服务商")
+            p_name = p.get("name") or p.get("id") or "服务商"
+            p_sym = get_provider_symbol(p.get("kind") or p_name)
+            menu.addSection(f"{p_sym}  {p_name}")
             models = p.get("models", [])
             if not models:
                 act = menu.addAction("  （无模型）")
@@ -379,9 +388,8 @@ class TrayManager(QObject):
             for mdl in models:
                 mid = mdl.get("id", "")
                 label = mdl.get("name") or mid
-                if mdl.get("vision"):
-                    label = f"👁 {label}"
-                act = menu.addAction(label)
+                m_icon = get_model_icon(mid, bool(mdl.get("vision")))
+                act = menu.addAction(m_icon, label)
                 act.setCheckable(True)
                 act.setChecked((p.get("id"), mid) in self._selected)   # 先设勾选再连信号
                 act.toggled.connect(

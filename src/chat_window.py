@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QPropertyAnimation, QEasingCurve, QPoin
 from PyQt6.QtGui import QFont, QKeyEvent, QPixmap, QPainter
 
 from .theme import hex_to_rgb_str
+from .icons import get_icon, get_model_icon, get_provider_symbol, get_app_icon
 
 WDA_EXCLUDEFROMCAPTURE = 0x00000011
 
@@ -248,6 +249,7 @@ class ChatWindow(QWidget):
         self._theme = theme
         self._accent = accent or "#3b82f6"
         self._drag_pos = None
+        self.setWindowIcon(get_app_icon())
         self._bubbles: list[MessageBubble] = []
         self._current_ai_bubble: MessageBubble | None = None
 
@@ -531,8 +533,9 @@ class ChatWindow(QWidget):
         name, vision = self._model_display_name(primary[0], primary[1])
         if not self._selected:
             name = "选择模型"
-        label = f"👁 {name}" if vision else name
+        self._model_btn.setIcon(get_model_icon(primary[1], vision))
         extra = len(self._selected) - 1
+        label = name
         if extra > 0:
             label = f"{label}  ＋{extra}"
         self._model_btn.setText(f"{label}  ▾")
@@ -546,10 +549,12 @@ class ChatWindow(QWidget):
         menu = self._styled_menu(multi=True)
 
         if not self._providers:
-            act = menu.addAction("（尚未配置服务商）")
+            act = menu.addAction(get_icon("custom"), "（尚未配置服务商）")
             act.setEnabled(False)
         for p in self._providers:
-            menu.addSection(p.get("name") or p.get("id") or "服务商")
+            p_name = p.get("name") or p.get("id") or "服务商"
+            p_sym = get_provider_symbol(p.get("kind") or p_name)
+            menu.addSection(f"{p_sym}  {p_name}")
             models = p.get("models", [])
             if not models:
                 act = menu.addAction("  （无模型）")
@@ -558,9 +563,8 @@ class ChatWindow(QWidget):
             for m in models:
                 mid = m.get("id", "")
                 label = m.get("name") or mid
-                if m.get("vision"):
-                    label = f"👁 {label}"
-                act = menu.addAction(label)
+                m_icon = get_model_icon(mid, bool(m.get("vision")))
+                act = menu.addAction(m_icon, label)
                 act.setCheckable(True)
                 act.setChecked((p.get("id"), mid) in self._selected)   # 先设勾选再连信号，避免构建时误触发
                 act.toggled.connect(
@@ -568,7 +572,7 @@ class ChatWindow(QWidget):
                 )
 
         menu.addSeparator()
-        manage = menu.addAction("管理服务商 / 模型…")
+        manage = menu.addAction(get_icon("gear"), "管理服务商 / 模型…")
         manage.triggered.connect(self.manage_providers_requested.emit)
 
         menu.exec(self._model_btn.mapToGlobal(self._model_btn.rect().bottomLeft()))
@@ -623,27 +627,55 @@ class ChatWindow(QWidget):
         if self._theme == "dark":
             css = """
                 QMenu {
-                    background-color: #2b2b2b; color: #e0e0e0;
-                    border: 1px solid rgba(255,255,255,25);
-                    border-radius: 8px; padding: 5px;
-                    font-family: 'Microsoft YaHei'; font-size: 12px;
+                    background-color: rgba(36, 36, 40, 245); color: #f3f4f6;
+                    border: 1px solid rgba(255,255,255,28);
+                    border-radius: 10px; padding: 6px;
+                    font-family: 'Microsoft YaHei', 'Segoe UI'; font-size: 12px;
                 }
-                QMenu::item { padding: 6px 22px; border-radius: 5px; }
-                QMenu::item:selected { background-color: rgba(59,130,246,160); color: white; }
-                QMenu::item:disabled { color: #777; }
-                QMenu::separator { height: 1px; background: rgba(255,255,255,20); margin: 5px 8px; }
+                QMenu::item {
+                    padding: 6px 20px 6px 8px;
+                    border-radius: 6px;
+                    margin: 1px 2px;
+                }
+                QMenu::item:selected {
+                    background-color: rgba(59,130,246,180);
+                    color: white;
+                }
+                QMenu::icon {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                }
+                QMenu::indicator {
+                    left: 6px; width: 14px; height: 14px;
+                }
+                QMenu::item:disabled { color: #6b7280; }
+                QMenu::separator { height: 1px; background: rgba(255,255,255,18); margin: 5px 8px; }
             """
         else:
             css = """
                 QMenu {
-                    background-color: #ffffff; color: #333;
-                    border: 1px solid rgba(0,0,0,25);
-                    border-radius: 8px; padding: 5px;
-                    font-family: 'Microsoft YaHei'; font-size: 12px;
+                    background-color: rgba(255, 255, 255, 250); color: #1f2937;
+                    border: 1px solid rgba(0,0,0,24);
+                    border-radius: 10px; padding: 6px;
+                    font-family: 'Microsoft YaHei', 'Segoe UI'; font-size: 12px;
                 }
-                QMenu::item { padding: 6px 22px; border-radius: 5px; }
-                QMenu::item:selected { background-color: rgba(59,130,246,180); color: white; }
-                QMenu::item:disabled { color: #aaa; }
+                QMenu::item {
+                    padding: 6px 20px 6px 8px;
+                    border-radius: 6px;
+                    margin: 1px 2px;
+                }
+                QMenu::item:selected {
+                    background-color: rgba(59,130,246,180);
+                    color: white;
+                }
+                QMenu::icon {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                }
+                QMenu::indicator {
+                    left: 6px; width: 14px; height: 14px;
+                }
+                QMenu::item:disabled { color: #9ca3af; }
                 QMenu::separator { height: 1px; background: rgba(0,0,0,15); margin: 5px 8px; }
             """
         menu.setStyleSheet(css.replace("59,130,246", argb))
@@ -767,34 +799,34 @@ class ChatWindow(QWidget):
         if self._theme == "dark":
             qss = """
                 #chat_container {
-                    background-color: rgba(28, 28, 30, 242);
+                    background-color: rgba(24, 24, 27, 246);
                     border-radius: 14px;
-                    border: 1px solid rgba(255, 255, 255, 28);
+                    border: 1px solid rgba(255, 255, 255, 30);
                 }
                 #title_bar {
-                    background-color: rgba(38, 38, 40, 250);
+                    background-color: rgba(32, 32, 36, 250);
                     border-top-left-radius: 14px;
                     border-top-right-radius: 14px;
-                    border-bottom: 1px solid rgba(255,255,255,12);
+                    border-bottom: 1px solid rgba(255,255,255,14);
                 }
-                #dot { color: #4CAF50; }
+                #dot { color: #22c55e; }
                 #model_chip {
-                    background: rgba(255,255,255,12); color: #e8e8e8;
-                    border: 1px solid rgba(255,255,255,22); border-radius: 8px;
+                    background: rgba(255,255,255,14); color: #f3f4f6;
+                    border: 1px solid rgba(255,255,255,24); border-radius: 8px;
                     padding: 4px 10px; font-size: 12px; font-family: 'Microsoft YaHei';
                     text-align: left;
                 }
-                #model_chip:hover { background: rgba(255,255,255,26); border-color: rgba(59,130,246,150); }
+                #model_chip:hover { background: rgba(59,130,246,30); border-color: rgba(59,130,246,180); }
                 #title_btn {
-                    background: transparent; color: #9aa0a6;
+                    background: transparent; color: #9ca3af;
                     border: none; border-radius: 6px; font-size: 16px;
                 }
                 #title_btn:hover { background: rgba(255,255,255,22); color: #fff; }
                 #title_btn_close {
-                    background: transparent; color: #9aa0a6;
+                    background: transparent; color: #9ca3af;
                     border: none; border-radius: 6px; font-size: 16px;
                 }
-                #title_btn_close:hover { background: #c42b1c; color: white; }
+                #title_btn_close:hover { background: #dc2626; color: white; }
                 #main_stack { }
                 #message_area { border: none; }
                 QScrollBar:vertical { width: 6px; background: transparent; }
@@ -803,57 +835,60 @@ class ChatWindow(QWidget):
                 }
                 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
                 #user_bubble {
-                    background-color: rgba(59, 130, 246, 185);
-                    border-radius: 12px; margin-left: 56px;
+                    background-color: #2563eb;
+                    border: 1px solid rgba(255, 255, 255, 35);
+                    border-radius: 12px; margin-left: 52px;
                 }
                 #user_bubble QLabel { color: white; }
-                #user_bubble #stats_label { color: rgba(255,255,255,120); font-size: 10px; font-family: 'Consolas'; }
+                #user_bubble #stats_label { color: rgba(255,255,255,140); font-size: 10px; font-family: 'Consolas'; }
                 #bubble_image { border-radius: 8px; }
                 #ai_bubble {
-                    background-color: rgba(59,130,246, 55);
-                    border-radius: 12px; margin-right: 56px;
+                    background-color: rgba(38, 38, 42, 225);
+                    border: 1px solid rgba(255, 255, 255, 22);
+                    border-radius: 12px; margin-right: 52px;
                 }
-                #ai_bubble QLabel { color: #ececec; }
-                #ai_bubble #model_tag { color: rgba(59,130,246,235); font-size: 10px; }
-                #ai_bubble #stats_label { color: rgba(200,200,200,120); font-size: 10px; font-family: 'Consolas'; }
+                #ai_bubble QLabel { color: #f3f4f6; }
+                #ai_bubble #model_tag { color: #60a5fa; font-size: 10px; font-weight: bold; }
+                #ai_bubble #stats_label { color: rgba(200,200,200,140); font-size: 10px; font-family: 'Consolas'; }
                 #convs_panel { }
                 #convs_scroll { border: none; }
                 #back_btn, #new_conv_btn {
-                    background: rgba(60,60,64,190); color: #ddd;
-                    border: 1px solid rgba(255,255,255,15); border-radius: 7px;
+                    background: rgba(60,60,64,190); color: #e5e7eb;
+                    border: 1px solid rgba(255,255,255,18); border-radius: 7px;
                     padding: 5px 12px; font-size: 11px; font-family: 'Microsoft YaHei';
                 }
-                #back_btn:hover, #new_conv_btn:hover { background: rgba(82,82,88,230); }
+                #back_btn:hover, #new_conv_btn:hover { background: rgba(82,82,88,230); border-color: rgba(255,255,255,30); }
                 #clear_all_btn {
-                    background: rgba(60,60,64,190); color: #e88;
-                    border: 1px solid rgba(239,68,68,60); border-radius: 7px;
+                    background: rgba(60,60,64,190); color: #fca5a5;
+                    border: 1px solid rgba(239,68,68,70); border-radius: 7px;
                     padding: 5px 12px; font-size: 11px; font-family: 'Microsoft YaHei';
                 }
                 #clear_all_btn:hover { background: rgba(239,68,68,180); color: white; }
-                #panel_sep { background: rgba(255,255,255,15); max-height: 1px; }
+                #panel_sep { background: rgba(255,255,255,16); max-height: 1px; }
                 #conv_item {
-                    background: rgba(50,50,54,170);
+                    background: rgba(45,45,49,180);
+                    border: 1px solid rgba(255,255,255,12);
                     border-radius: 8px;
                 }
-                #conv_item:hover { background: rgba(68,68,74,210); }
+                #conv_item:hover { background: rgba(65,65,72,220); border-color: rgba(255,255,255,22); }
                 #conv_item_active {
                     background: rgba(59,130,246,95);
                     border-radius: 8px;
                     border: 1px solid rgba(59,130,246,180);
                 }
-                #conv_title { color: #e3e3e3; }
-                #conv_date { color: #8a8a8a; }
+                #conv_title { color: #f3f4f6; }
+                #conv_date { color: #9ca3af; }
                 #conv_del_btn {
-                    background: transparent; color: #666;
+                    background: transparent; color: #71717a;
                     border: none; border-radius: 4px;
                     font-size: 14px; font-weight: bold; padding: 0;
                 }
                 #conv_del_btn:hover { background: rgba(239,68,68,200); color: white; }
                 #input_bar {
-                    background-color: rgba(38, 38, 40, 250);
+                    background-color: rgba(32, 32, 36, 250);
                     border-bottom-left-radius: 14px;
                     border-bottom-right-radius: 14px;
-                    border-top: 1px solid rgba(255,255,255,12);
+                    border-top: 1px solid rgba(255,255,255,14);
                 }
                 #icon_btn {
                     background: transparent; border: none;
@@ -861,47 +896,47 @@ class ChatWindow(QWidget):
                 }
                 #icon_btn:hover { background: rgba(255,255,255,22); }
                 #chat_input {
-                    background-color: rgba(58, 58, 62, 210); color: #ececec;
-                    border: 1px solid rgba(255,255,255,20); border-radius: 9px;
-                    padding: 6px 10px; font-size: 13px; font-family: 'Microsoft YaHei';
+                    background-color: rgba(45, 45, 50, 220); color: #f3f4f6;
+                    border: 1px solid rgba(255,255,255,24); border-radius: 9px;
+                    padding: 6px 12px; font-size: 13px; font-family: 'Microsoft YaHei';
                 }
-                #chat_input:focus { border: 1px solid rgba(59,130,246,160); }
+                #chat_input:focus { border: 1.5px solid rgba(59,130,246,180); background-color: rgba(45, 45, 50, 255); }
                 #send_btn {
-                    background-color: rgba(59, 130, 246, 200); color: white;
+                    background-color: #2563eb; color: white;
                     border: none; border-radius: 9px;
-                    font-size: 12px; font-family: 'Microsoft YaHei';
+                    font-size: 12px; font-family: 'Microsoft YaHei'; font-weight: bold;
                 }
-                #send_btn:hover { background-color: rgba(59, 130, 246, 240); }
+                #send_btn:hover { background-color: #1d4ed8; }
             """
         else:
             qss = """
                 #chat_container {
-                    background-color: rgba(252, 252, 253, 245);
-                    border-radius: 14px; border: 1px solid rgba(0,0,0,28);
+                    background-color: rgba(252, 252, 254, 248);
+                    border-radius: 14px; border: 1px solid rgba(0,0,0,24);
                 }
                 #title_bar {
-                    background-color: rgba(246, 246, 248, 250);
+                    background-color: rgba(244, 244, 248, 250);
                     border-top-left-radius: 14px; border-top-right-radius: 14px;
                     border-bottom: 1px solid rgba(0,0,0,10);
                 }
-                #dot { color: #4CAF50; }
+                #dot { color: #22c55e; }
                 #model_chip {
-                    background: rgba(0,0,0,6); color: #2b2b2b;
+                    background: rgba(0,0,0,6); color: #1f2937;
                     border: 1px solid rgba(0,0,0,18); border-radius: 8px;
                     padding: 4px 10px; font-size: 12px; font-family: 'Microsoft YaHei';
                     text-align: left;
                 }
-                #model_chip:hover { background: rgba(0,0,0,12); border-color: rgba(59,130,246,150); }
+                #model_chip:hover { background: rgba(59,130,246,16); border-color: rgba(59,130,246,180); }
                 #title_btn {
-                    background: transparent; color: #666;
+                    background: transparent; color: #6b7280;
                     border: none; border-radius: 6px; font-size: 16px;
                 }
                 #title_btn:hover { background: rgba(0,0,0,10); }
                 #title_btn_close {
-                    background: transparent; color: #666;
+                    background: transparent; color: #6b7280;
                     border: none; border-radius: 6px; font-size: 16px;
                 }
-                #title_btn_close:hover { background: #c42b1c; color: white; }
+                #title_btn_close:hover { background: #dc2626; color: white; }
                 #main_stack { }
                 #message_area { border: none; }
                 QScrollBar:vertical { width: 6px; background: transparent; }
@@ -910,29 +945,31 @@ class ChatWindow(QWidget):
                 }
                 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
                 #user_bubble {
-                    background-color: rgba(59, 130, 246, 205);
-                    border-radius: 12px; margin-left: 56px;
+                    background-color: #2563eb;
+                    border: 1px solid rgba(255, 255, 255, 35);
+                    border-radius: 12px; margin-left: 52px;
                 }
                 #user_bubble QLabel { color: white; }
-                #user_bubble #stats_label { color: rgba(255,255,255,150); font-size: 10px; font-family: 'Consolas'; }
+                #user_bubble #stats_label { color: rgba(255,255,255,160); font-size: 10px; font-family: 'Consolas'; }
                 #bubble_image { border-radius: 8px; }
                 #ai_bubble {
-                    background-color: rgba(59,130,246, 38);
-                    border-radius: 12px; margin-right: 56px;
+                    background-color: rgba(243, 244, 246, 240);
+                    border: 1px solid rgba(0, 0, 0, 18);
+                    border-radius: 12px; margin-right: 52px;
                 }
-                #ai_bubble QLabel { color: #2b2b2b; }
-                #ai_bubble #model_tag { color: rgba(59,130,246,255); font-size: 10px; }
-                #ai_bubble #stats_label { color: rgba(0,0,0,100); font-size: 10px; font-family: 'Consolas'; }
+                #ai_bubble QLabel { color: #1f2937; }
+                #ai_bubble #model_tag { color: #2563eb; font-size: 10px; font-weight: bold; }
+                #ai_bubble #stats_label { color: rgba(0,0,0,120); font-size: 10px; font-family: 'Consolas'; }
                 #convs_panel { }
                 #convs_scroll { border: none; }
                 #back_btn, #new_conv_btn {
-                    background: rgba(232,232,234,210); color: #333;
-                    border: 1px solid rgba(0,0,0,15); border-radius: 7px;
+                    background: rgba(232,232,234,210); color: #374151;
+                    border: 1px solid rgba(0,0,0,16); border-radius: 7px;
                     padding: 5px 12px; font-size: 11px; font-family: 'Microsoft YaHei';
                 }
                 #back_btn:hover, #new_conv_btn:hover { background: rgba(214,214,218,255); }
                 #clear_all_btn {
-                    background: rgba(232,232,234,210); color: #c44;
+                    background: rgba(232,232,234,210); color: #b91c1c;
                     border: 1px solid rgba(239,68,68,60); border-radius: 7px;
                     padding: 5px 12px; font-size: 11px; font-family: 'Microsoft YaHei';
                 }
@@ -940,24 +977,25 @@ class ChatWindow(QWidget):
                 #panel_sep { background: rgba(0,0,0,12); max-height: 1px; }
                 #conv_item {
                     background: rgba(240,240,242,190);
+                    border: 1px solid rgba(0,0,0,12);
                     border-radius: 8px;
                 }
-                #conv_item:hover { background: rgba(222,222,226,235); }
+                #conv_item:hover { background: rgba(222,222,226,235); border-color: rgba(0,0,0,20); }
                 #conv_item_active {
                     background: rgba(59,130,246,55);
                     border-radius: 8px;
                     border: 1px solid rgba(59,130,246,150);
                 }
-                #conv_title { color: #2b2b2b; }
-                #conv_date { color: #888; }
+                #conv_title { color: #1f2937; }
+                #conv_date { color: #6b7280; }
                 #conv_del_btn {
-                    background: transparent; color: #bbb;
+                    background: transparent; color: #9ca3af;
                     border: none; border-radius: 4px;
                     font-size: 14px; font-weight: bold; padding: 0;
                 }
                 #conv_del_btn:hover { background: rgba(239,68,68,200); color: white; }
                 #input_bar {
-                    background-color: rgba(246,246,248,250);
+                    background-color: rgba(244,244,248,250);
                     border-bottom-left-radius: 14px; border-bottom-right-radius: 14px;
                     border-top: 1px solid rgba(0,0,0,10);
                 }
@@ -967,17 +1005,17 @@ class ChatWindow(QWidget):
                 }
                 #icon_btn:hover { background: rgba(0,0,0,10); }
                 #chat_input {
-                    background-color: white; color: #2b2b2b;
-                    border: 1px solid rgba(0,0,0,15); border-radius: 9px;
-                    padding: 6px 10px; font-size: 13px; font-family: 'Microsoft YaHei';
+                    background-color: white; color: #1f2937;
+                    border: 1px solid rgba(0,0,0,22); border-radius: 9px;
+                    padding: 6px 12px; font-size: 13px; font-family: 'Microsoft YaHei';
                 }
-                #chat_input:focus { border: 1px solid rgba(59,130,246,150); }
+                #chat_input:focus { border: 1.5px solid rgba(59,130,246,180); }
                 #send_btn {
-                    background-color: rgba(59,130,246,210); color: white;
+                    background-color: #2563eb; color: white;
                     border: none; border-radius: 9px;
-                    font-size: 12px; font-family: 'Microsoft YaHei';
+                    font-size: 12px; font-family: 'Microsoft YaHei'; font-weight: bold;
                 }
-                #send_btn:hover { background-color: rgba(59,130,246,255); }
+                #send_btn:hover { background-color: #1d4ed8; }
             """
         self.setStyleSheet(
             qss.replace("59, 130, 246", accent_rgb)

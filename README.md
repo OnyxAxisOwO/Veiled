@@ -1,12 +1,12 @@
 # Veiled
 
-隐身 AI 助手客户端，全程伪装为 Windows 系统显示驱动辅助工具。
-
-> 此仓库不再维护
+AI 助手客户端，提供悬浮对话、截图问答和多模型协作等功能。
 
 ## 下载
 
-从 [GitHub Actions](https://github.com/OnyxAxisOwO/Veiled/actions) 下载最新构建的 `DAHService.exe`，无需安装，直接运行。
+从 [GitHub Actions](https://github.com/OnyxAxisOwO/Veiled/actions) 下载最新构建的 `Veiled.exe` 及其同目录依赖，无需安装，直接运行 `Veiled.exe`。
+
+版本号采用构建时间格式 `vYYYY.M.D.H.m.s`，例如 `v2026.9.5.10.3.49`。
 
 ## 功能
 

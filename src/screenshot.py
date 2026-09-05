@@ -2,7 +2,7 @@ import ctypes
 import io
 from PyQt6.QtWidgets import QWidget, QApplication
 from PyQt6.QtCore import Qt, QRect, QPoint, pyqtSignal
-from PyQt6.QtGui import QPainter, QColor, QPixmap, QPen, QCursor
+from PyQt6.QtGui import QPainter, QColor, QPixmap, QPen, QCursor, QFont
 
 WDA_EXCLUDEFROMCAPTURE = 0x00000011
 
@@ -71,17 +71,77 @@ class ScreenshotOverlay(QWidget):
         if not self._full_pixmap:
             return
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.drawPixmap(0, 0, self._full_pixmap)
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 100))
 
         if self._start_pos and self._current_pos:
             selection = QRect(self._start_pos, self._current_pos).normalized()
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 120))
             painter.setClipRect(selection)
             painter.drawPixmap(0, 0, self._full_pixmap)
             painter.setClipping(False)
-            pen = QPen(QColor(59, 130, 246), 2)
-            painter.setPen(pen)
-            painter.drawRect(selection)
+
+            x, y, w, h = selection.x(), selection.y(), selection.width(), selection.height()
+
+            # Outer subtle border
+            painter.setPen(QPen(QColor(255, 255, 255, 60), 1))
+            painter.drawRect(x - 1, y - 1, w + 2, h + 2)
+
+            # Main outline frame (modern vibrant accent)
+            painter.setPen(QPen(QColor(59, 130, 246), 2))
+            painter.drawRect(x, y, w, h)
+
+            # Sleek corner L-brackets
+            bracket_len = min(16, max(6, min(w, h) // 4))
+            if bracket_len >= 6:
+                bracket_pen = QPen(QColor(147, 197, 253), 3.0)
+                bracket_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setPen(bracket_pen)
+                # Top-left
+                painter.drawLine(x, y, x + bracket_len, y)
+                painter.drawLine(x, y, x, y + bracket_len)
+                # Top-right
+                painter.drawLine(x + w, y, x + w - bracket_len, y)
+                painter.drawLine(x + w, y, x + w, y + bracket_len)
+                # Bottom-left
+                painter.drawLine(x, y + h, x + bracket_len, y + h)
+                painter.drawLine(x, y + h, x, y + h - bracket_len)
+                # Bottom-right
+                painter.drawLine(x + w, y + h, x + w - bracket_len, y + h)
+                painter.drawLine(x + w, y + h, x + w, y + h - bracket_len)
+
+            # Midpoint handle dots for precision framing feel
+            if w > 40 and h > 40:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(255, 255, 255, 230))
+                dot_r = 3
+                painter.drawEllipse(QPoint(x + w // 2, y), dot_r, dot_r)
+                painter.drawEllipse(QPoint(x + w // 2, y + h), dot_r, dot_r)
+                painter.drawEllipse(QPoint(x, y + h // 2), dot_r, dot_r)
+                painter.drawEllipse(QPoint(x + w, y + h // 2), dot_r, dot_r)
+
+            # Floating dimension pill badge
+            if w >= 24 and h >= 20:
+                dim_text = f"{w} × {h}"
+                font = QFont("Microsoft YaHei UI", 9)
+                font.setBold(True)
+                painter.setFont(font)
+                fm = painter.fontMetrics()
+                pill_w = fm.horizontalAdvance(dim_text) + 20
+                pill_h = 24
+                pill_x = max(8, min(x + (w - pill_w) // 2, self.width() - pill_w - 8))
+                pill_y = y - pill_h - 8 if (y - pill_h - 8 >= 8) else (y + h + 8)
+                pill_rect = QRect(pill_x, pill_y, pill_w, pill_h)
+
+                painter.setPen(QPen(QColor(255, 255, 255, 45), 1))
+                painter.setBrush(QColor(15, 17, 23, 230))
+                painter.drawRoundedRect(pill_rect, 12, 12)
+
+                painter.setPen(QColor(241, 245, 249))
+                painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, dim_text)
+        else:
+            painter.fillRect(self.rect(), QColor(0, 0, 0, 110))
 
         painter.end()
 

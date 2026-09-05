@@ -56,7 +56,7 @@ DEFAULT_VISION_PROMPT = (
 
 # 用于在「获取模型列表」时猜测某模型是否支持图片输入（仅作默认勾选，用户可改）
 _VISION_HINTS = (
-    "gpt-4o", "gpt-4.1", "gpt-4-vision", "gpt-4-turbo", "gpt-5", "o1", "o3", "o4-",
+    "gpt-4.5", "gpt-5", "gpt-4o", "gpt-4.1", "gpt-4-vision", "gpt-4-turbo", "o1", "o3", "o4-",
     "vision", "claude-3", "claude-sonnet", "claude-opus", "claude-haiku",
     "gemini", "-vl", "vl-", "qwen-vl", "pixtral", "llava",
     "grok-vision", "grok-2-vision", "grok-4",
@@ -81,8 +81,10 @@ DEFAULT_PROVIDERS = [
         "api_key": "",
         "extra_body": "",
         "models": [
+            {"id": "gpt-4.5-preview", "name": "GPT-4.5 Preview", "vision": True},
+            {"id": "o3-mini", "name": "o3-mini", "vision": False},
+            {"id": "o1", "name": "o1", "vision": True},
             {"id": "gpt-4o", "name": "GPT-4o", "vision": True},
-            {"id": "gpt-4o-mini", "name": "GPT-4o mini", "vision": True},
         ],
     },
     {
@@ -93,18 +95,31 @@ DEFAULT_PROVIDERS = [
         "api_key": "",
         "extra_body": "",
         "models": [
-            {"id": "claude-sonnet-4-20250514", "name": "Claude Sonnet 4", "vision": True},
-            {"id": "claude-opus-4-20250514", "name": "Claude Opus 4", "vision": True},
+            {"id": "claude-3-7-sonnet-20250219", "name": "Claude 3.7 Sonnet", "vision": True},
+            {"id": "claude-3-5-sonnet-20241022", "name": "Claude 3.5 Sonnet", "vision": True},
+            {"id": "claude-3-5-haiku-20241022", "name": "Claude 3.5 Haiku", "vision": True},
+        ],
+    },
+    {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "kind": "openai",
+        "endpoint": "https://api.deepseek.com",
+        "api_key": "",
+        "extra_body": "",
+        "models": [
+            {"id": "deepseek-chat", "name": "DeepSeek V3", "vision": False},
+            {"id": "deepseek-reasoner", "name": "DeepSeek R1", "vision": False},
         ],
     },
 ]
 
 DEFAULT_CONFIG = {
     "api": {
-        "active": {"provider": "openai", "model": "gpt-4o"},
+        "active": {"provider": "openai", "model": "gpt-4.5-preview"},
         # 并行多模型：用户可一次性勾选多个模型，请求会同时广播给全部。
         # 第一个为「主模型」，与 api.active 保持同步（也是单模型时的唯一项）。
-        "active_models": [{"provider": "openai", "model": "gpt-4o"}],
+        "active_models": [{"provider": "openai", "model": "gpt-4.5-preview"}],
         # 多模型回答后追问的上下文衔接方式：primary = 只用主模型回答续接；all = 把所有回答合并写进历史。
         "multi_history_mode": "primary",
         "providers": copy.deepcopy(DEFAULT_PROVIDERS),

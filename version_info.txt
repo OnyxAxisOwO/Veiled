@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(10, 0, 22621, 1),
-    prodvers=(10, 0, 22621, 1),
+    filevers=(2026, 9, 5, 11),
+    prodvers=(2026, 9, 5, 11),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -14,14 +14,14 @@ VSVersionInfo(
       StringTable(
         '040904B0',
         [
-          StringStruct('CompanyName', 'Microsoft Corporation'),
-          StringStruct('FileDescription', 'Microsoft Display Adapter Helper Service'),
-          StringStruct('FileVersion', '10.0.22621.1'),
-          StringStruct('InternalName', 'DAHService'),
-          StringStruct('LegalCopyright', 'Microsoft Corporation. All rights reserved.'),
-          StringStruct('OriginalFilename', 'DAHService.exe'),
-          StringStruct('ProductName', 'Microsoft Windows Operating System'),
-          StringStruct('ProductVersion', '10.0.22621.1'),
+          StringStruct('CompanyName', 'Veiled Project'),
+          StringStruct('FileDescription', 'Veiled AI Assistant'),
+          StringStruct('FileVersion', 'v2026.9.5.11.43.41'),
+          StringStruct('InternalName', 'Veiled'),
+          StringStruct('LegalCopyright', 'Copyright (c) Veiled Project contributors.'),
+          StringStruct('OriginalFilename', 'Veiled.exe'),
+          StringStruct('ProductName', 'Veiled AI Assistant'),
+          StringStruct('ProductVersion', 'v2026.9.5.11.43.41'),
         ],
       ),
     ]),
