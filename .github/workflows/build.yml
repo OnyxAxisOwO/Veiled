@@ -32,9 +32,17 @@ jobs:
       - name: Build EXE
         run: pyinstaller build.spec
 
+      - name: Smoke test startup
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist/Veiled.exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "Application exited during startup: $($p.ExitCode)" }
+          Stop-Process -Id $p.Id -Force
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: Veiled
-          path: dist
+          path: dist/Veiled.exe
           retention-days: 30
